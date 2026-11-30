@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { parseAppConfig, validateHttpsEndpoint, validateSourcesConfig } from '../src/config/schema.ts';
 import { isTelegramBotToken, isTelegramPrivateChatId } from '../src/config/telegram.ts';
 import { assertAllowedUrl } from '../src/collectors/normalize.ts';
+import { chatCompletionOptions, isOpenAiEndpoint, selectLlmApiKey } from '../src/llm/chat-completions.ts';
 
 type Check = { name: string; status: 'pass' | 'warn' | 'fail' | 'skip'; detail: string };
 const checks: Check[] = [];
@@ -80,7 +81,7 @@ if (args.has('--check-sources')) {
 
 if (args.has('--check-llm')) {
   const baseUrl = process.env.LLM_BASE_URL;
-  const apiKey = process.env.LLM_API_KEY;
+  const apiKey = selectLlmApiKey(baseUrl ?? '', process.env);
   const model = process.env.LLM_MODEL;
   const inputRate = Number(process.env.LLM_INPUT_MICROUSD_PER_MILLION);
   const outputRate = Number(process.env.LLM_OUTPUT_MICROUSD_PER_MILLION);
@@ -88,13 +89,22 @@ if (args.has('--check-llm')) {
   const estimate = Number.isSafeInteger(inputRate) && Number.isSafeInteger(outputRate)
     ? Math.max(1, Math.ceil((100 * inputRate + outputRate) / 1_000_000)) : Number.NaN;
   if (!baseUrl || !apiKey || !model || !Number.isFinite(estimate) || !Number.isSafeInteger(budget) || budget < estimate) {
-    checks.push({ name: 'LLM minimal call', status: 'fail', detail: 'requires LLM_BASE_URL, LLM_API_KEY, LLM_MODEL, integer rates, and DOCTOR_LLM_BUDGET_MICROUSD covering the estimate' });
+    checks.push({ name: 'LLM minimal call', status: 'fail', detail: 'requires LLM_BASE_URL, a matching API key, LLM_MODEL, integer rates, and DOCTOR_LLM_BUDGET_MICROUSD covering the estimate' });
   } else {
     try {
       const safeBaseUrl = validateHttpsEndpoint(baseUrl);
       const url = new URL(`${safeBaseUrl.replace(/\/$/, '')}/chat/completions`);
-      const response = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Reply with JSON: {"ok":true}' }], max_tokens: 1 }), signal: AbortSignal.timeout(60_000) });
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'user', content: 'Reply with JSON: {"ok":true}' }],
+          ...chatCompletionOptions(safeBaseUrl, 1),
+        }),
+        ...(isOpenAiEndpoint(safeBaseUrl) ? { redirect: 'error' as const } : {}),
+        signal: AbortSignal.timeout(60_000),
+      });
       checks.push({ name: 'LLM minimal call', status: response.ok ? 'pass' : 'fail', detail: `HTTP ${response.status}; estimated ceiling ${estimate} microUSD` });
     } catch (error) {
       checks.push({ name: 'LLM minimal call', status: 'fail', detail: error instanceof Error ? error.message : String(error) });

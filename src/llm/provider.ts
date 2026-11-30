@@ -1,4 +1,5 @@
 import type { AppConfig, LlmProvider, LlmRequest, LlmResponse } from '../domain/contracts';
+import { chatCompletionOptions, isOpenAiEndpoint } from './chat-completions';
 
 export function serializeLlmMessages(request: LlmRequest): Array<{ role: 'system' | 'user'; content: string }> {
   const value = request.input;
@@ -76,9 +77,8 @@ export function createLlmProvider(config: AppConfig, apiKey: string, fetcher: ty
       const body: Record<string, unknown> = {
         model: config.llm.model,
         messages: serializeLlmMessages(request),
-        max_tokens: request.maxOutputTokens,
+        ...chatCompletionOptions(config.llm.baseUrl, request.maxOutputTokens, config.llm.thinking),
       };
-      if (config.llm.thinking !== undefined) body.thinking = { type: config.llm.thinking };
       const envelope = typeof request.input === 'object' && request.input !== null && !Array.isArray(request.input)
         ? request.input : null;
       if (config.llm.jsonMode === 'json_schema') {
@@ -96,6 +96,7 @@ export function createLlmProvider(config: AppConfig, apiKey: string, fetcher: ty
           method: 'POST',
           headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
           body: JSON.stringify(body),
+          ...(isOpenAiEndpoint(config.llm.baseUrl) ? { redirect: 'error' as const } : {}),
           signal,
         });
         if (!response.ok) {

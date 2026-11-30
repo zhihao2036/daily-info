@@ -1,4 +1,4 @@
-const RUNTIME_SECRETS = ['ADMIN_TOKEN','LLM_API_KEY','GITHUB_TOKEN','TELEGRAM_BOT_TOKEN','TELEGRAM_CHAT_ID','EMAIL_FROM','EMAIL_TO'];
+const RUNTIME_SECRETS = ['ADMIN_TOKEN','LLM_API_KEY','OPENAI_API_KEY','GITHUB_TOKEN','TELEGRAM_BOT_TOKEN','TELEGRAM_CHAT_ID','EMAIL_FROM','EMAIL_TO'];
 
 /** Validate without echoing any part of a malformed secret into public Actions logs. */
 export function ciProductionConfig(raw: string | undefined): string {

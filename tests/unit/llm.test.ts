@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '../../src/domain/contracts';
 import { estimateCostMicrousd } from '../../src/llm/budget';
+import { selectLlmApiKey } from '../../src/llm/chat-completions';
 import { createLlmProvider } from '../../src/llm/provider';
 
 function config(overrides: Partial<AppConfig['llm']> = {}): AppConfig {
@@ -59,8 +60,31 @@ describe('LLM cost and provider', () => {
     const result = await provider.complete({ stage: 'filter', digestId: 'd', input: {}, maxOutputTokens: 64 }, new AbortController().signal);
     const body = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
     expect(body.thinking).toEqual({ type: 'disabled' });
+    expect(body.max_tokens).toBe(64);
     expect(body.response_format).toEqual({ type: 'json_object' });
     expect(result.usage).toEqual({ inputTokens: 12, outputTokens: 5 });
+  });
+
+  it('selects the OpenAI key only for the official OpenAI origin', () => {
+    const env = { OPENAI_API_KEY: 'openai-key', LLM_API_KEY: 'generic-key' };
+    expect(selectLlmApiKey('https://api.openai.com/v1', env)).toBe('openai-key');
+    expect(selectLlmApiKey('https://api.openai.com/v1', { LLM_API_KEY: 'generic-key' })).toBe('generic-key');
+    expect(selectLlmApiKey('https://api.deepseek.com', env)).toBe('generic-key');
+    expect(selectLlmApiKey('https://api.openai.com.example/v1', { OPENAI_API_KEY: 'openai-key' })).toBeUndefined();
+  });
+
+  it('uses the OpenAI token limit and reasoning options and rejects redirects', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
+      choices: [{ message: { content: '{"ok":true}' } }],
+    })));
+    const provider = createLlmProvider(config({ baseUrl: 'https://api.openai.com/v1', thinking: 'disabled' }), 'openai-key', fetcher);
+    await provider.complete({ stage: 'filter', digestId: 'd', input: {}, maxOutputTokens: 64 }, new AbortController().signal);
+    const init = fetcher.mock.calls[0]?.[1];
+    const body = JSON.parse(String(init?.body));
+    expect(init?.redirect).toBe('error');
+    expect(body).toMatchObject({ max_completion_tokens: 64, reasoning_effort: 'none' });
+    expect(body).not.toHaveProperty('max_tokens');
+    expect(body).not.toHaveProperty('thinking');
   });
 
   it('rejects an oversized successful response before buffering all of it', async () => {

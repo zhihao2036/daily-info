@@ -10,6 +10,7 @@ import { RunRepository } from '../db/repositories/runs';
 import type { DigestContent, DigestParams } from '../domain/contracts';
 import { completeBudgeted } from '../llm/cache';
 import { createLlmProvider } from '../llm/provider';
+import { selectLlmApiKey } from '../llm/chat-completions';
 import { validateEditorialResponse } from '../editorial/model';
 import { parseDigestConfigSnapshot } from '../config/snapshot';
 
@@ -48,13 +49,13 @@ export class DailyDigestWorkflow extends WorkflowEntrypoint<DailyWorkflowEnv, Di
     const buildResult = await step.do<string>('build-digest', async () => {
       try {
         const editorialConfig = digestSnapshot?.app ?? null;
-        const canUseModel = editorialConfig !== null && this.env.LLM_API_KEY !== undefined
+        const apiKey = editorialConfig === null ? undefined : selectLlmApiKey(editorialConfig.llm.baseUrl, this.env);
+        const model = editorialConfig !== null && apiKey !== undefined
           && editorialConfig.llm.inputMicrousdPerMillionTokens !== null
           && editorialConfig.llm.outputMicrousdPerMillionTokens !== null
           && editorialConfig.llm.pricingIncludesAllBillableTokens
-          && (params.mode === 'preview' || Date.now() < timeline.build_deadline_at);
-        const model = canUseModel && editorialConfig !== null
-          ? { config: editorialConfig, provider: createLlmProvider(editorialConfig, this.env.LLM_API_KEY!) }
+          && (params.mode === 'preview' || Date.now() < timeline.build_deadline_at)
+          ? { config: editorialConfig, provider: createLlmProvider(editorialConfig, apiKey) }
           : null;
         const content = await buildDigest(params.digestId, params.generation, {
           db: this.env.DB,

@@ -26,6 +26,7 @@ export interface RuntimeEnv {
   COLLECT_WORKFLOW: Workflow<CollectParams>;
   DAILY_WORKFLOW: Workflow<DigestParams>;
   LLM_API_KEY?: string;
+  OPENAI_API_KEY?: string;
   GITHUB_TOKEN?: string;
   BROWSER?: BrowserBinding;
   EMAIL?: SendEmail;

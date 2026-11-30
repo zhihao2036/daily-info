@@ -6,7 +6,7 @@
 
 启用 [GitHub Actions](07-github-actions.md) 后，CI 从 production Environment Secret `WRANGLER_PRODUCTION_CONFIG` 恢复生产配置。以后修改本地来源、预算或 Cron 时也要更新该 Secret，避免下次自动部署覆盖成旧配置。运行时模型和 Telegram 凭据仍由 Cloudflare Worker Secrets 管理。
 
-远端密钥通过 Wrangler Secret 提供：ADMIN_TOKEN、可选 LLM_API_KEY/GITHUB_TOKEN、Telegram 的 TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID。本地 .env 供预览和发布脚本使用，.dev.vars 仅供本地 Worker 使用；两者都不会自动同步远端 Secret。非秘密的模型、来源和预算参数在 APP_CONFIG/SOURCES_CONFIG 中设置。
+远端密钥通过 Wrangler Secret 提供：ADMIN_TOKEN、可选 LLM_API_KEY/OPENAI_API_KEY/GITHUB_TOKEN、Telegram 的 TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID。模型地址为 `https://api.openai.com/v1` 时，优先读取 OPENAI_API_KEY，再回退到 LLM_API_KEY。其他模型地址使用 LLM_API_KEY。本地 .env 供预览和发布脚本使用，.dev.vars 仅供本地 Worker 使用；两者都不会自动同步远端 Secret。非秘密的模型、来源和预算参数在 APP_CONFIG/SOURCES_CONFIG 中设置。
 
 发布顺序：检查自己的资源名称和 D1 ID，运行本地测试与 doctor，再 pnpm deploy:checked -- production。该命令执行远端迁移、部署和健康检查，不改变来源/发送开关或主动发消息。默认 doctor 在个人文件存在时检查它，否则检查公开模板。
 
