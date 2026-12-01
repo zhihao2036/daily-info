@@ -174,6 +174,22 @@ describe('editorial pipeline', () => {
     expect(content.noImportantUpdates).toBe(false);
   });
 
+  it('reports both partial core coverage and an editorial failure in the incident message', async () => {
+    const now = Date.parse('2026-09-21T00:00:00Z');
+    await seed(now);
+    await env.DB.prepare(`UPDATE digests SET coverage_json=json('{"coreTotal":2,"coreFailed":1}') WHERE id='digest-today'`).run();
+
+    const content = await buildDigest('digest-today', 0, {
+      db: env.DB, now: () => now + 2000, complete: async () => { throw new Error('RESPONSE_UNKNOWN'); },
+    });
+
+    expect(content.cards).toEqual([]);
+    expect(content.noImportantUpdates).toBe(false);
+    const [message] = renderDigest(content).telegramMessages;
+    expect(message).toContain('1/2 个核心来源未通过覆盖检查');
+    expect(message).toContain('本期新闻编辑失败');
+  });
+
   it('reports a coverage gap when no core source is configured', async () => {
     const now = Date.parse('2026-09-21T00:00:00Z');
     await seed(now);

@@ -73,7 +73,7 @@ describe('LLM cost and provider', () => {
     expect(selectLlmApiKey('https://api.openai.com.example/v1', { OPENAI_API_KEY: 'openai-key' })).toBeUndefined();
   });
 
-  it('uses the OpenAI token limit and reasoning options and rejects redirects', async () => {
+  it('uses the OpenAI token limit and reasoning options without following redirects', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
       choices: [{ message: { content: '{"ok":true}' } }],
     })));
@@ -81,7 +81,7 @@ describe('LLM cost and provider', () => {
     await provider.complete({ stage: 'filter', digestId: 'd', input: {}, maxOutputTokens: 64 }, new AbortController().signal);
     const init = fetcher.mock.calls[0]?.[1];
     const body = JSON.parse(String(init?.body));
-    expect(init?.redirect).toBe('error');
+    expect(init?.redirect).toBe('manual');
     expect(body).toMatchObject({ max_completion_tokens: 64, reasoning_effort: 'none' });
     expect(body).not.toHaveProperty('max_tokens');
     expect(body).not.toHaveProperty('thinking');

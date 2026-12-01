@@ -102,7 +102,7 @@ if (args.has('--check-llm')) {
           messages: [{ role: 'user', content: 'Reply with JSON: {"ok":true}' }],
           ...chatCompletionOptions(safeBaseUrl, 1),
         }),
-        ...(isOpenAiEndpoint(safeBaseUrl) ? { redirect: 'error' as const } : {}),
+        ...(isOpenAiEndpoint(safeBaseUrl) ? { redirect: 'manual' as const } : {}),
         signal: AbortSignal.timeout(60_000),
       });
       checks.push({ name: 'LLM minimal call', status: response.ok ? 'pass' : 'fail', detail: `HTTP ${response.status}; estimated ceiling ${estimate} microUSD` });

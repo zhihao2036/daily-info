@@ -96,7 +96,8 @@ export function createLlmProvider(config: AppConfig, apiKey: string, fetcher: ty
           method: 'POST',
           headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
           body: JSON.stringify(body),
-          ...(isOpenAiEndpoint(config.llm.baseUrl) ? { redirect: 'error' as const } : {}),
+          // Keep the API key on the OpenAI origin. Non-OK redirects are rejected below.
+          ...(isOpenAiEndpoint(config.llm.baseUrl) ? { redirect: 'manual' as const } : {}),
           signal,
         });
         if (!response.ok) {
