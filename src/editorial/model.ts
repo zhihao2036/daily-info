@@ -24,7 +24,7 @@ const groupOutput = z.strictObject({ groups: z.array(z.strictObject({
   memberIds: z.array(z.string().min(1)).min(1).max(20),
   confidence: z.number().min(0).max(1),
 })).max(200) });
-const editOutput = z.strictObject({ cards: z.array(z.strictObject({
+const editCard = z.strictObject({
   eventKey: z.string().min(1),
   title: z.string().trim().min(1).max(160),
   summary: z.string().trim().min(1).max(600),
@@ -34,7 +34,10 @@ const editOutput = z.strictObject({ cards: z.array(z.strictObject({
     text: z.string().trim().min(1).max(600),
     evidence: z.array(z.strictObject({ itemVersionId: z.string().min(1), quote: z.string().min(1).max(240) })).min(1).max(3),
   })).min(1).max(5),
-})).max(10) });
+});
+const maxCardsPerEdit = 10;
+const editOutput = z.strictObject({ cards: z.array(editCard).max(maxCardsPerEdit) });
+const editEnvelope = editOutput.extend({ cards: z.array(z.unknown()).max(maxCardsPerEdit) });
 const stageSchemas = {
   filter: z.toJSONSchema(filterOutput),
   group: z.toJSONSchema(groupOutput),
@@ -44,7 +47,19 @@ const stageSchemas = {
 export function validateEditorialResponse(stage: 'filter' | 'group' | 'edit', value: LlmResponse['value']): LlmResponse['value'] {
   if (stage === 'filter') return filterOutput.parse(value) as LlmResponse['value'];
   if (stage === 'group') return groupOutput.parse(value) as LlmResponse['value'];
-  return editOutput.parse(value) as LlmResponse['value'];
+  return parseEditOutput(value);
+}
+
+function parseEditOutput(value: unknown): z.infer<typeof editOutput> {
+  const { cards } = editEnvelope.parse(value);
+  const validCards = cards.flatMap(card => {
+    const parsed = editCard.safeParse(card);
+    return parsed.success ? [parsed.data] : [];
+  });
+  // Keep the full-response repair for an entirely malformed batch. Missing
+  // cards in a mixed batch go through the existing targeted repair instead.
+  if (cards.length > 0 && validCards.length === 0) throw new Error('RESPONSE_INVALID');
+  return { cards: validCards };
 }
 
 export interface ModelGroupInput {
@@ -272,17 +287,17 @@ export async function runEditorialModel(input: {
           === fact.text.normalize('NFKC').replace(/\s+/g, ' ').trim()))) continue;
     edits.set(card.eventKey, { ...card, facts });
   } };
-  for (let offset = 0; offset < drafts.length; offset += 10) {
+  for (let offset = 0; offset < drafts.length; offset += maxCardsPerEdit) {
     if ((callsByStage.get('edit') ?? 0) >= input.maxAttemptsPerStage) break;
-    const batch = drafts.slice(offset, offset + 10);
+    const batch = drafts.slice(offset, offset + maxCardsPerEdit);
     try {
-      const edited = editOutput.parse((await callWithRepair({ complete: completeWithinLimit, stage: 'edit',
+      const edited = parseEditOutput((await callWithRepair({ complete: completeWithinLimit, stage: 'edit',
         digestId: input.digestId, generation: input.generation, deadlineAt: input.deadlineAt,
         maxOutputTokens: input.maxOutputTokens, promptVersion: input.promptVersion, payload: {
           events: batch,
           targetChineseChars: { min: input.targetMinChars ?? 600, max: input.targetMaxChars ?? 1200 },
         },
-        batchIndex: offset / 10, maxRepairAttempts: input.maxRepairAttempts })).value);
+        batchIndex: offset / maxCardsPerEdit, maxRepairAttempts: input.maxRepairAttempts })).value);
       // Missing cards are repaired below; foreign IDs cannot enter another batch.
       const batchKeys = new Set(batch.map(draft => draft.eventKey));
       acceptCards(edited.cards.filter(card => batchKeys.has(card.eventKey)));
@@ -295,15 +310,15 @@ export async function runEditorialModel(input: {
       break; // A failed reserve batch must not discard already produced cards.
     }
   }
-  const rejected = drafts.filter(draft => !edits.has(draft.eventKey)).slice(0, 10);
+  const rejected = drafts.filter(draft => !edits.has(draft.eventKey)).slice(0, maxCardsPerEdit);
   if (rejected.length > 0 && input.maxRepairAttempts > 0
     && (callsByStage.get('edit') ?? 0) < input.maxAttemptsPerStage) {
     try {
-      const corrected = editOutput.parse((await callStage(completeWithinLimit, 'edit', input.digestId, input.generation,
+      const corrected = parseEditOutput((await callStage(completeWithinLimit, 'edit', input.digestId, input.generation,
         input.deadlineAt, input.maxOutputTokens, input.promptVersion, {
           events: rejected,
           targetChineseChars: { min: input.targetMinChars ?? 600, max: input.targetMaxChars ?? 1200 },
-          validationErrors: ['Previous cards were missing or failed literal quote, supported-number, or safe-text validation.'],
+          validationErrors: ['Previous cards were missing or failed schema, literal quote, supported-number, or safe-text validation.'],
           instruction: 'Rewrite only these events. Copy a complete provided evidenceSnippet verbatim into both facts.text and evidence.quote. Keep numbers, units, and month names exactly as written in evidence; do not convert billion to 亿, million to 万, or October to 10. Remove unsupported numbers and facts instead of guessing. No URLs or HTML.',
         }, 2)).value);
       const rejectedKeys = new Set(rejected.map(draft => draft.eventKey));
